@@ -1,23 +1,23 @@
-# OpenTelemetry ile Uçtan Uca Gözlemlenebilirlik — FastAPI + PostgreSQL
+# End-to-End Observability with OpenTelemetry — FastAPI + PostgreSQL
 
-Küçük bir **sipariş servisi (Orders API)** üzerinde OpenTelemetry ile üç sinyalin (metrics, logs, traces) toplanması,
-**OpenTelemetry Collector** üzerinden yönlendirilmesi ve **Prometheus + Grafana**, **Grafana Loki** ve **Jaeger** ile
-görselleştirilmesi. Her şey tek bir `docker compose up` ile ayağa kalkar; trafik üreteci de otomatik başlar.
+A small **order service (Orders API)** instrumented with OpenTelemetry. All three signals (metrics, logs, traces)
+are sent through the **OpenTelemetry Collector** and shown in **Prometheus + Grafana**, **Grafana Loki** and **Jaeger**.
+The whole stack starts with one `docker compose up`, and a traffic generator starts automatically.
 
-| Gereksinim | Karşılığı |
+| Requirement | How it is done |
 |---|---|
-| Uygulama | Sıfırdan yazılmış FastAPI + PostgreSQL servisi (`app/`) |
-| Metrics → Prometheus → Grafana | 6 özel metrik + otomatik yüklenen (provisioned) dashboard |
-| Logs → Loki (+5 bonus) | OTLP log'ları, her satırda `trace_id`/`span_id`; Grafana'da log ↔ trace geçişi |
-| Traces → Jaeger | HTTP, SQL (SQLAlchemy) ve özel iş span'leri (`payment.charge`) |
-| Collector | Tüm sinyaller tek OTLP girişinden Collector'a, oradan backend'lere |
-| Tek komut | `docker compose up -d` (+ `loadgen` servisi trafiği üretir) |
+| Application | FastAPI + PostgreSQL service written from scratch (`app/`) |
+| Metrics → Prometheus → Grafana | 6 custom metrics + an auto-loaded (provisioned) dashboard |
+| Logs → Loki (+5 bonus) | OTLP logs with `trace_id`/`span_id` on every record; log ↔ trace links in Grafana |
+| Traces → Jaeger | HTTP, SQL (SQLAlchemy) and custom business spans (`payment.charge`) |
+| Collector | All signals enter through one OTLP endpoint on the Collector and are routed to the backends |
+| Single command | `docker compose up -d` (the `loadgen` service generates traffic) |
 
 ![Grafana dashboard](docs/screenshots/grafana-dashboard.png)
 
 ---
 
-## 1. Mimari
+## 1. Architecture
 
 ```mermaid
 flowchart LR
@@ -35,78 +35,79 @@ flowchart LR
     J --> G
 ```
 
-**Akış:**
+**Data flow:**
 
-1. Uygulama, OpenTelemetry SDK ile üç sinyali de üretir ve **yalnızca Collector'ı** bilir (`OTEL_EXPORTER_OTLP_ENDPOINT`).
-   Backend değişse bile uygulama kodu değişmez.
-2. Collector (`otel-collector/config.yaml`) üç ayrı pipeline çalıştırır:
+1. The application produces all three signals with the OpenTelemetry SDK and **only knows about the Collector**
+   (`OTEL_EXPORTER_OTLP_ENDPOINT`). If a backend changes, the application code does not change.
+2. The Collector (`otel-collector/config.yaml`) runs three separate pipelines:
    - **traces** → `otlp/jaeger` exporter → Jaeger (OTLP)
-   - **metrics** → `prometheus` exporter → `:8889/metrics`, Prometheus burayı 10 sn'de bir scrape eder
-   - **logs** → `otlphttp/loki` exporter → Loki'nin yerel OTLP endpoint'i (`/otlp`)
-   Hepsinde `memory_limiter` + `batch` processor'ları var.
-3. Grafana'ya üç datasource ve dashboard **provisioning** ile otomatik yüklenir (`grafana/provisioning`).
-   Datasource'lar birbirine bağlıdır:
-   - **Loki → Jaeger:** log satırındaki `trace_id` alanı bir *derived field* ile Jaeger'a link olur.
-   - **Jaeger → Loki:** trace görünümünde her span'de *“Logs for this span”* butonu o trace'in loglarını açar.
+   - **metrics** → `prometheus` exporter → `:8889/metrics`; Prometheus scrapes it every 10 s
+   - **logs** → `otlphttp/loki` exporter → Loki's native OTLP endpoint (`/otlp`)
+   Every pipeline uses the `memory_limiter` and `batch` processors.
+3. Grafana's three data sources and the dashboard are loaded automatically by **provisioning** (`grafana/provisioning`).
+   The data sources are linked to each other:
+   - **Loki → Jaeger:** the `trace_id` field of a log line becomes a link to Jaeger (a *derived field*).
+   - **Jaeger → Loki:** in the trace view, every span has a *“Logs for this span”* button that opens the logs of that trace.
 
-### Bileşenler ve portlar
+### Components and ports
 
-| Servis | İmaj | Host adresi | Görevi |
+| Service | Image | Host address | Role |
 |---|---|---|---|
-| app | `otel-homework/orders-api` (yerelde build) | http://localhost:8010/docs | FastAPI uygulaması |
-| postgres | `postgres:16-alpine` | (dışarı açık değil) | Veritabanı |
-| loadgen | `python:3.12-alpine` | – | Sürekli trafik (~6 istek/sn) |
-| otel-collector | `otel/opentelemetry-collector-contrib:0.115.1` | :4317 / :4318 | Telemetri yönlendirme |
-| prometheus | `prom/prometheus:v3.0.1` | http://localhost:9090 | Metrik deposu |
-| loki | `grafana/loki:3.3.2` | http://localhost:3100 | Log deposu |
-| jaeger | `jaegertracing/all-in-one:1.64.0` | http://localhost:16686 | Trace deposu + UI |
-| grafana | `grafana/grafana:11.4.0` | http://localhost:3001 | Dashboard (girişsiz, anonim Admin) |
+| app | `otel-homework/orders-api` (built locally) | http://localhost:8010/docs | FastAPI application |
+| postgres | `postgres:16-alpine` | (not exposed) | Database |
+| loadgen | `python:3.12-alpine` | – | Continuous traffic (~6 requests/s) |
+| otel-collector | `otel/opentelemetry-collector-contrib:0.115.1` | :4317 / :4318 | Telemetry routing |
+| prometheus | `prom/prometheus:v3.0.1` | http://localhost:9090 | Metrics store |
+| loki | `grafana/loki:3.3.2` | http://localhost:3100 | Log store |
+| jaeger | `jaegertracing/all-in-one:1.64.0` | http://localhost:16686 | Trace store + UI |
+| grafana | `grafana/grafana:11.4.0` | http://localhost:3001 | Dashboards (no login, anonymous Admin) |
 
-> Portlar `.env` ile değiştirilebilir (bkz. `.env.example`). 8080/3000/8000 makinede başka işler tarafından
-> kullanıldığı için varsayılanlar 8010 ve 3001 seçildi. Tüm konteynerlerde `mem_limit` var; yığının tamamı ölçümde ~600 MB RAM kullandı.
+> Ports can be changed with `.env` (see `.env.example`). Ports 8080/3000/8000 were already used by other things on the
+> development machine, so the defaults are 8010 and 3001. Every container has a `mem_limit`; the whole stack used
+> about 600 MB of RAM when measured.
 
 ---
 
-## 2. Uygulama ve üretilen telemetri
+## 2. The application and its telemetry
 
-### Endpoint'ler
+### Endpoints
 
-| Endpoint | Davranış | Gözlemlenebilirlikte ne gösterir |
+| Endpoint | Behaviour | What it shows for observability |
 |---|---|---|
-| `GET /products` | Ürün listesi | Hızlı, başarılı istek |
-| `POST /orders` | Sipariş: stok kontrolü → ödeme (`payment.charge`) → UPDATE + INSERT | Çok span'li trace, iş metrikleri; ~%8 ödeme hatası (502), olmayan ürün (404) |
-| `GET /orders`, `GET /orders/{id}` | Sipariş listesi / tek sipariş | JOIN sorgusu, 404'ler |
-| `GET /slow` | `pg_sleep` ile 0.3–1.5 sn'lik yavaş sorgu | Uzun DB span'i, gecikme histogramında kuyruk (p99) |
-| `GET /error` | Kasıtlı exception | 500, span'de exception event'i, log'da stacktrace |
-| `GET /health` | DB ping | Healthcheck (trace edilmez) |
+| `GET /products` | List products | Fast, successful request |
+| `POST /orders` | Order: stock check → payment (`payment.charge`) → UPDATE + INSERT | Multi-span trace, business metrics; ~8% payment failures (502), unknown product (404) |
+| `GET /orders`, `GET /orders/{id}` | List orders / one order | JOIN query, 404s |
+| `GET /slow` | Slow query with `pg_sleep` (0.3–1.5 s) | Long DB span, tail latency (p99) in the histogram |
+| `GET /error` | Intentional exception | 500, exception event on the span, stack trace in the log |
+| `GET /health` | DB ping | Health check (not traced) |
 
-### Metrikler (OpenTelemetry Metrics API → Collector → Prometheus)
+### Metrics (OpenTelemetry Metrics API → Collector → Prometheus)
 
-| Prometheus metriği | Tip | Etiketler | Anlamı |
+| Prometheus metric | Type | Labels | Meaning |
 |---|---|---|---|
-| `app_http_requests_total` | Counter | `method`, `route`, `status` | İstek sayısı → **istek oranı** ve **hata oranı** |
-| `app_http_request_duration_seconds` | Histogram | `method`, `route`, `status` | **Gecikme** → p50/p95/p99 |
-| `app_http_inflight_requests` | UpDownCounter (gauge) | – | O an işlenen istek sayısı |
-| `app_orders_created_total` | Counter | `product` | **İş metriği:** başarılı sipariş sayısı |
-| `app_order_revenue_total` | Counter | `product` | **İş metriği:** ciro (TRY) |
-| `app_order_failures_total` | Counter | `reason` | Başarısız siparişler (`payment_declined`, `product_not_found`, `out_of_stock`) |
+| `app_http_requests_total` | Counter | `method`, `route`, `status` | Request count → **request rate** and **error rate** |
+| `app_http_request_duration_seconds` | Histogram | `method`, `route`, `status` | **Latency** → p50/p95/p99 |
+| `app_http_inflight_requests` | UpDownCounter (gauge) | – | Requests being processed right now |
+| `app_orders_created_total` | Counter | `product` | **Business metric:** successful orders |
+| `app_order_revenue_total` | Counter | `product` | **Business metric:** revenue (TRY) |
+| `app_order_failures_total` | Counter | `reason` | Failed orders (`payment_declined`, `product_not_found`, `out_of_stock`) |
 
-Ayrıca FastAPI otomatik enstrümantasyonunun standart `http_server_duration_milliseconds` vb. metrikleri de Prometheus'ta bulunur.
+The standard metrics of the FastAPI auto-instrumentation (`http_server_duration_milliseconds` etc.) are also in Prometheus.
 
-Dashboard'daki örnek sorgular:
+Example queries used in the dashboard:
 
 ```promql
-sum(rate(app_http_requests_total[1m]))                                                  # istek/sn
-100 * sum(rate(app_http_requests_total{status=~"5.."}[1m])) / sum(rate(app_http_requests_total[1m]))  # hata %
+sum(rate(app_http_requests_total[1m]))                                                  # requests/s
+100 * sum(rate(app_http_requests_total{status=~"5.."}[1m])) / sum(rate(app_http_requests_total[1m]))  # error %
 histogram_quantile(0.95, sum by (le) (rate(app_http_request_duration_seconds_bucket[1m])))  # p95
-sum by (product) (rate(app_orders_created_total[1m])) * 60                              # sipariş/dk
+sum by (product) (rate(app_orders_created_total[1m])) * 60                              # orders/min
 ```
 
-### Loglar (Python `logging` → OTel `LoggingHandler` → Collector → Loki)
+### Logs (Python `logging` → OTel `LoggingHandler` → Collector → Loki)
 
-- Her log kaydı OTLP LogRecord olarak gönderilir; SDK aktif span'in `trace_id` ve `span_id`'sini otomatik ekler.
-- Loki 3'ün yerel OTLP alımı sayesinde `service_name`, `deployment_environment` **label**, `trace_id`, `span_id`,
-  `severity_text`, `exception_*` gibi alanlar **structured metadata** olur. Sorgu örnekleri:
+- Every log record is sent as an OTLP LogRecord; the SDK adds the `trace_id` and `span_id` of the active span automatically.
+- With Loki 3's native OTLP ingestion, `service_name` and `deployment_environment` become **labels**, and `trace_id`,
+  `span_id`, `severity_text`, `exception_*` etc. become **structured metadata**. Example queries:
 
 ```logql
 {service_name="orders-api"}
@@ -115,27 +116,27 @@ sum by (product) (rate(app_orders_created_total[1m])) * 60                      
 sum by (severity_text) (count_over_time({service_name="orders-api"}[1m]))
 ```
 
-- Konsol çıktısında da (`docker compose logs app`) her satırda `trace_id=` bulunur.
+- The console output (`docker compose logs app`) also has `trace_id=` on every line.
 
-### Trace'ler (Collector → Jaeger)
+### Traces (Collector → Jaeger)
 
-- `opentelemetry-instrumentation-fastapi`: her HTTP isteği için bir server span'i (`POST /orders`).
-- `opentelemetry-instrumentation-sqlalchemy`: her SQL sorgusu için bir client span'i (`db.statement`, `db.system=postgresql`).
-- Manuel span: `payment.charge` (ödeme servisi simülasyonu; hata olursa span `ERROR` durumuna geçer).
-- Özel sampler (`DropOrphanClientSpans`): bir isteğe bağlı olmayan DB span'lerini (ör. healthcheck sorguları) atar,
-  böylece Jaeger gürültüsüz kalır.
+- `opentelemetry-instrumentation-fastapi`: one server span per HTTP request (`POST /orders`).
+- `opentelemetry-instrumentation-sqlalchemy`: one client span per SQL query (`db.statement`, `db.system=postgresql`).
+- Manual span: `payment.charge` (a simulated payment service; on failure the span status becomes `ERROR`).
+- Custom sampler (`DropOrphanClientSpans`): drops DB spans that do not belong to a request (for example health-check
+  queries), so Jaeger is not filled with noise.
 
 ---
 
-## 3. Nasıl çalıştırılır
+## 3. How to run
 
-Gereksinim: Docker + Docker Compose v2 (Docker Desktop ≥ 4 GB RAM önerilir).
+Requirements: Docker + Docker Compose v2 (at least 4 GB RAM for Docker Desktop is recommended).
 
 ```bash
 docker compose up -d --build
 ```
 
-Birkaç saniye sonra `loadgen` trafik üretmeye başlar ve dashboard dolar. Durum kontrolü:
+After a few seconds `loadgen` starts sending traffic and the dashboard fills up. Check the status:
 
 ```bash
 docker compose ps
@@ -145,112 +146,112 @@ docker compose ps
 docker compose logs -f loadgen
 ```
 
-Elle trafik üretmek için (yalnızca Python 3 gerekir, bağımlılık yok):
+To generate traffic by hand (needs only Python 3, no dependencies):
 
 ```bash
 python3 scripts/load.py --workers 8 --duration 60
 ```
 
-Tek bir istek:
+A single request:
 
 ```bash
 curl -s -X POST localhost:8010/orders -H 'Content-Type: application/json' -d '{"product_id": 3, "quantity": 2}'
 ```
 
-Durdurma / temizleme:
+Stop / clean up:
 
 ```bash
 docker compose down
 ```
 
 ```bash
-docker compose down -v   # verilerle (Postgres, Prometheus, Loki volume'ları) birlikte
+docker compose down -v   # also deletes the data (Postgres, Prometheus, Loki volumes)
 ```
 
 ---
 
-## 4. Canlı demo adımları
+## 4. Live demo steps
 
-Demo öncesi: `docker compose up -d` ile yığını en az 3–5 dakika önce başlatın ki grafikler dolsun.
+Before the demo: start the stack with `docker compose up -d` at least 3–5 minutes earlier so the graphs have data.
 
-| # | Nerede | Ne gösterilecek |
+| # | Where | What to show |
 |---|---|---|
-| 1 | Terminal: `docker compose ps` | 8 servis ayakta; tek komutla kalktı. `otel-collector/config.yaml`'daki 3 pipeline'ı kısaca göster. |
-| 2 | http://localhost:8010/docs | Uygulamanın endpoint'leri (Swagger). İstersen buradan `POST /orders` çalıştır. |
-| 3 | http://localhost:3001 | Ana sayfa doğrudan **“Orders API — OpenTelemetry Gözlemlenebilirlik”** dashboard'u. Üstteki 6 stat: istek/sn, hata %, p95, sipariş/dk, ciro, eşzamanlı istek. Altında route bazında oran, durum kodları, p50/p95/p99, iş metrikleri. |
-| 4 | Dashboard → “Gecikme yüzdelikleri” | p99'un `/slow` yüzünden yüksek olduğunu, “p95 (route bazında)” panelinde `/slow`'un ayrıştığını göster. |
-| 5 | http://localhost:9090 → Query | `app_http_requests_total` veya `histogram_quantile(...)` sorgusu: aynı metriğin ham hali. *Status → Targets*: `otel-collector` hedefi UP. |
-| 6 | Dashboard → “Uygulama logları (Loki)” | Bir **“Ödeme reddedildi”** satırını aç → alanlarda `trace_id` → **“Jaeger'da trace'i aç”** linki. Split ekranda trace açılır. |
-| 7 | Açılan trace | `POST /orders` → `connect`, `SELECT`, kırmızı **`payment.charge`** span'i (hata). Span'e tıkla → **“Logs for this span”** → aynı trace'in loglarına geri dön (trace → log). |
-| 8 | http://localhost:16686 | Jaeger UI: Service `orders-api`, Operation `GET /slow` → uzun `SELECT` span'inde `db.statement = SELECT pg_sleep(...)`. `GET /error` trace'inde exception event'i. |
-| 9 | Canlı arıza | Terminalde `for i in $(seq 30); do curl -s localhost:8010/error >/dev/null; done` → dashboard'da hata oranı yükselir, “Sadece hatalar” log paneli dolar. |
+| 1 | Terminal: `docker compose ps` | 8 services running, started with one command. Briefly show the 3 pipelines in `otel-collector/config.yaml`. |
+| 2 | http://localhost:8010/docs | The application endpoints (Swagger). You can run `POST /orders` from here. |
+| 3 | http://localhost:3001 | The home page is the **“Orders API — OpenTelemetry Observability”** dashboard. The 6 stats at the top: requests/s, error %, p95, orders/min, revenue, in-flight requests. Below: rate by route, status codes, p50/p95/p99, business metrics. |
+| 4 | Dashboard → “Latency percentiles” | Show that p99 is high because of `/slow`, and that `/slow` stands out in the “p95 latency by route” panel. |
+| 5 | http://localhost:9090 → Query | Query `app_http_requests_total` or `histogram_quantile(...)`: the same metric in raw form. *Status → Targets*: the `otel-collector` target is UP. |
+| 6 | Dashboard → “Application logs (Loki)” | Open a **“Payment declined”** line → `trace_id` in the fields → **“Open trace in Jaeger”** link. The trace opens in a split view. |
+| 7 | The opened trace | `POST /orders` → `connect`, `SELECT`, and the red **`payment.charge`** span (error). Click a span → **“Logs for this span”** → back to the logs of the same trace (trace → log). |
+| 8 | http://localhost:16686 | Jaeger UI: Service `orders-api`, Operation `GET /slow` → the long `SELECT` span has `db.statement = SELECT pg_sleep(...)`. The `GET /error` trace has an exception event. |
+| 9 | Live failure | In a terminal: `for i in $(seq 30); do curl -s localhost:8010/error >/dev/null; done` → the error rate rises on the dashboard and the “Errors only” log panel fills up. |
 
-### Ekran görüntüleri
+### Screenshots
 
 | | |
 |---|---|
-| Log → Trace (Grafana Explore, Loki + Jaeger split) | ![log-to-trace](docs/screenshots/grafana-log-to-trace.png) |
-| Jaeger: ödeme hatalı sipariş trace'i | ![payment](docs/screenshots/jaeger-trace-payment-error.png) |
-| Jaeger: yavaş DB sorgusu ve `db.statement` | ![slow](docs/screenshots/jaeger-trace-slow-db.png) |
-| Jaeger arama ekranı | ![search](docs/screenshots/jaeger-search.png) |
-| Prometheus: route bazında istek oranı | ![prometheus](docs/screenshots/prometheus-requests.png) |
+| Log → Trace (Grafana Explore, Loki + Jaeger split view) | ![log-to-trace](docs/screenshots/grafana-log-to-trace.png) |
+| Jaeger: order trace with a failed payment | ![payment](docs/screenshots/jaeger-trace-payment-error.png) |
+| Jaeger: slow DB query and its `db.statement` | ![slow](docs/screenshots/jaeger-trace-slow-db.png) |
+| Jaeger search page | ![search](docs/screenshots/jaeger-search.png) |
+| Prometheus: request rate by route | ![prometheus](docs/screenshots/prometheus-requests.png) |
 
 ---
 
-## 5. Kısa sunum metni (~3 dakika)
+## 5. Short presentation script (~3 minutes)
 
-> Merhaba. Bu ödevde küçük bir sipariş servisini OpenTelemetry ile gözlemlenebilir hale getirdim.
-> Uygulama FastAPI ile yazıldı ve PostgreSQL kullanıyor; ürün listeleme, sipariş oluşturma ve kasıtlı olarak
-> yavaş ve hatalı endpoint'leri var. Bir load script'i sürekli gerçekçi trafik üretiyor.
+> Hello. In this assignment I made a small order service observable with OpenTelemetry.
+> The application is written with FastAPI and uses PostgreSQL. It lists products, creates orders, and has some
+> endpoints that are slow or fail on purpose. A load script sends realistic traffic all the time.
 >
-> Mimarinin merkezinde **OpenTelemetry Collector** var. Uygulama sadece OTLP konuşuyor ve yalnızca Collector'ı tanıyor;
-> Collector metrikleri Prometheus'a, trace'leri Jaeger'a, logları Loki'ye yönlendiriyor. Yani yarın Jaeger yerine
-> Tempo'ya geçmek istersem uygulamaya dokunmadan sadece Collector konfigürasyonunu değiştiriyorum. Tüm yığın tek bir
-> `docker compose up` ile kalkıyor, Grafana datasource'ları ve dashboard otomatik yükleniyor.
+> The **OpenTelemetry Collector** is at the centre of the architecture. The application only speaks OTLP and only knows
+> the Collector. The Collector sends metrics to Prometheus, traces to Jaeger and logs to Loki. So if I want to move from
+> Jaeger to Tempo tomorrow, I only change the Collector configuration and do not touch the application. The whole stack
+> starts with a single `docker compose up`, and the Grafana data sources and dashboard are loaded automatically.
 >
-> **Metrikler** tarafında RED yaklaşımını uyguladım: istek oranı, hata oranı ve gecikme histogramı. Bunlara ek olarak
-> iş metrikleri var: ürün bazında sipariş sayısı, ciro ve başarısız siparişlerin nedenleri. Dashboard'da p95 ve p99'u
-> görüyoruz; p99'un yüksek olmasının sebebi `/slow` endpoint'i, bunu route bazlı panelde ayırt edebiliyoruz.
+> For **metrics** I used the RED method: request rate, error rate and a latency histogram. I also added business
+> metrics: orders per product, revenue, and the reasons for failed orders. On the dashboard we can see p95 and p99.
+> p99 is high because of the `/slow` endpoint, and we can see this clearly in the per-route panel.
 >
-> **Loglar** OTLP ile Loki'ye gidiyor ve her log satırında `trace_id` var. Örneğin bir “ödeme reddedildi” hatasını
-> açıyorum, tek tıkla bu isteğin trace'ine Jaeger'da geçiyorum. Trace'te HTTP span'ini, SQL sorgularını ve kırmızı
-> görünen `payment.charge` span'ini görüyoruz: sorunun ödeme adımında olduğu hemen anlaşılıyor. Ters yönde de,
-> span'den “Logs for this span” ile o isteğin tüm loglarına dönebiliyorum.
+> **Logs** go to Loki over OTLP, and every log line has a `trace_id`. For example, I open a “payment declined” error,
+> and with one click I jump to the trace of this request in Jaeger. In the trace we see the HTTP span, the SQL queries
+> and the red `payment.charge` span, so it is clear that the problem is in the payment step. It also works the other
+> way: from a span, “Logs for this span” takes me back to all logs of that request.
 >
-> **Trace'ler** sayesinde yavaş isteğin nedenini de görüyoruz: `/slow` trace'inde zamanın neredeyse tamamı tek bir
-> `SELECT pg_sleep` sorgusunda geçiyor ve sorgunun kendisi span'in `db.statement` alanında duruyor.
+> **Traces** also show why a request is slow: in the `/slow` trace almost all the time is spent in one
+> `SELECT pg_sleep` query, and the query itself is stored in the span's `db.statement` field.
 >
-> Özetle: metrikler “bir sorun var mı?”, trace'ler “sorun nerede?”, loglar “tam olarak ne oldu?” sorusunu cevaplıyor;
-> üçü de aynı `trace_id` ile birbirine bağlı. Teşekkürler.
+> In short: metrics answer “is there a problem?”, traces answer “where is the problem?”, and logs answer
+> “what exactly happened?”. All three are connected by the same `trace_id`. Thank you.
 
 ---
 
-## 6. Dizin yapısı
+## 6. Project structure
 
 ```
 .
-├── docker-compose.yml                 # tüm yığın
-├── app/                               # FastAPI uygulaması
-│   ├── main.py                        # endpoint'ler, metrikler, manuel span'ler
-│   ├── telemetry.py                   # OTel SDK kurulumu (traces/metrics/logs → OTLP)
+├── docker-compose.yml                 # the whole stack
+├── app/                               # FastAPI application
+│   ├── main.py                        # endpoints, metrics, manual spans
+│   ├── telemetry.py                   # OTel SDK setup (traces/metrics/logs → OTLP)
 │   ├── requirements.txt
 │   └── Dockerfile
-├── scripts/load.py                    # trafik üreteci (stdlib)
+├── scripts/load.py                    # traffic generator (standard library only)
 ├── otel-collector/config.yaml         # receivers → processors → exporters
 ├── prometheus/prometheus.yml          # scrape config
-├── loki/loki.yaml                     # tek-node Loki, OTLP structured metadata açık
+├── loki/loki.yaml                     # single-node Loki, OTLP structured metadata enabled
 ├── grafana/
 │   ├── provisioning/datasources/      # Prometheus, Loki (→Jaeger), Jaeger (→Loki)
 │   ├── provisioning/dashboards/
-│   └── dashboards/orders-api.json     # hazır dashboard
+│   └── dashboards/orders-api.json     # ready-made dashboard
 └── docs/screenshots/
 ```
 
-## 7. Sorun giderme
+## 7. Troubleshooting
 
-- **Port çakışması:** `.env.example`'ı `.env` olarak kopyalayıp portları değiştirin.
-- **RAM yetersiz:** Docker Desktop'ta başka kümeler/projeler çalışıyorsa (ör. bir k3d kümesi) onları geçici olarak durdurun
-  (`k3d cluster stop <ad>`).
-- **Grafana'da veri yok:** `docker compose logs otel-collector` ve http://localhost:9090/targets kontrol edin;
-  uygulama metrikleri 5 sn'de bir gönderir, Prometheus 10 sn'de bir çeker.
-- **Loki'de log yok:** `curl -s localhost:3100/loki/api/v1/labels` → `service_name` görünmeli.
+- **Port conflict:** copy `.env.example` to `.env` and change the ports.
+- **Not enough RAM:** if other clusters or projects run in Docker Desktop (for example a k3d cluster), stop them for a
+  while (`k3d cluster stop <name>`).
+- **No data in Grafana:** check `docker compose logs otel-collector` and http://localhost:9090/targets.
+  The application sends metrics every 5 s and Prometheus scrapes every 10 s.
+- **No logs in Loki:** `curl -s localhost:3100/loki/api/v1/labels` should list `service_name`.

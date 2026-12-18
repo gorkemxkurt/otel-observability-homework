@@ -50,10 +50,10 @@ engine = create_engine(DATABASE_URL, pool_size=5, max_overflow=5, pool_pre_ping=
 SQLAlchemyInstrumentor().instrument(engine=engine)  # her SQL sorgusu bir span olur
 
 PRODUCTS = [
-    ("Klavye", Decimal("1250.00")),
+    ("Keyboard", Decimal("1250.00")),
     ("Mouse", Decimal("450.00")),
-    ("Monitör", Decimal("7800.00")),
-    ("Kulaklık", Decimal("1900.00")),
+    ("Monitor", Decimal("7800.00")),
+    ("Headphones", Decimal("1900.00")),
     ("Webcam", Decimal("1100.00")),
 ]
 
@@ -80,12 +80,12 @@ def init_db(retries: int = 30) -> None:
                         text("INSERT INTO products (name, price) VALUES (:n, :p) ON CONFLICT (name) DO NOTHING"),
                         {"n": name, "p": price},
                     )
-            log.info("Veritabanı hazır")
+            log.info("Database ready")
             return
         except Exception as exc:  # noqa: BLE001
-            log.warning("DB bekleniyor (%s/%s): %s", attempt, retries, exc)
+            log.warning("Waiting for DB (%s/%s): %s", attempt, retries, exc)
             time.sleep(2)
-    raise RuntimeError("Veritabanına bağlanılamadı")
+    raise RuntimeError("Could not connect to the database")
 
 
 # ---------------------------------------------------------------- Uygulama
@@ -111,7 +111,7 @@ async def telemetry_middleware(request: Request, call_next):
         span = trace.get_current_span()
         span.record_exception(exc)
         span.set_status(Status(StatusCode.ERROR, str(exc)))
-        log.exception("Beklenmeyen hata: %s", exc)
+        log.exception("Unexpected error: %s", exc)
         return JSONResponse({"detail": "internal error"}, status_code=500)
     finally:
         elapsed = time.perf_counter() - start
@@ -178,7 +178,7 @@ def create_order(order: OrderIn):
             charge_payment(total)
         except RuntimeError as exc:
             ORDER_FAILURES.add(1, {"reason": "payment_declined"})
-            log.error("Ödeme reddedildi: product=%s total=%s", product["name"], total)
+            log.error("Payment declined: product=%s total=%s", product["name"], total)
             raise HTTPException(status_code=502, detail=str(exc)) from exc
 
         conn.execute(
@@ -192,7 +192,7 @@ def create_order(order: OrderIn):
 
     ORDERS.add(1, {"product": product["name"]})
     REVENUE.add(float(total), {"product": product["name"]})
-    log.info("Sipariş oluşturuldu: id=%s product=%s qty=%s total=%s", order_id, product["name"], order.quantity, total)
+    log.info("Order created: id=%s product=%s qty=%s total=%s", order_id, product["name"], order.quantity, total)
     return {"id": order_id, "product": product["name"], "quantity": order.quantity, "total": float(total)}
 
 
@@ -228,14 +228,14 @@ def slow():
     with engine.connect() as conn:
         conn.execute(text("SELECT pg_sleep(:d)"), {"d": delay})
         count = conn.execute(text("SELECT count(*) FROM orders")).scalar_one()
-    log.warning("Yavaş rapor sorgusu %.2f sn sürdü", delay)
+    log.warning("Slow report query took %.2f s", delay)
     return {"orders": count, "db_seconds": delay}
 
 
 @app.get("/error")
 def error():
     """Kasıtlı hata: 500 döner, exception span'e ve log'a düşer."""
-    raise ValueError("kasıtlı demo hatası")
+    raise ValueError("intentional demo error")
 
 
 # "http send/receive" ASGI iç span'larını gizle: trace'ler daha okunaklı olsun

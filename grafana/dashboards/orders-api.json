@@ -1,6 +1,6 @@
 {
   "uid": "orders-api",
-  "title": "Orders API — OpenTelemetry Gözlemlenebilirlik",
+  "title": "Orders API — OpenTelemetry Observability",
   "tags": [
     "opentelemetry",
     "fastapi"
@@ -19,8 +19,8 @@
     {
       "id": 1,
       "type": "stat",
-      "title": "İstek / sn",
-      "description": "Tüm endpoint'lere saniyelik istek oranı",
+      "title": "Requests / s",
+      "description": "Request rate across all endpoints",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -79,8 +79,8 @@
     {
       "id": 2,
       "type": "stat",
-      "title": "Hata oranı (5xx)",
-      "description": "5xx dönen isteklerin yüzdesi",
+      "title": "Error rate (5xx)",
+      "description": "Percentage of requests returning 5xx",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -147,8 +147,8 @@
     {
       "id": 3,
       "type": "stat",
-      "title": "p95 gecikme",
-      "description": "İsteklerin %95'i bu sürenin altında",
+      "title": "p95 latency",
+      "description": "95% of requests are faster than this",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -215,8 +215,8 @@
     {
       "id": 4,
       "type": "stat",
-      "title": "Sipariş / dk",
-      "description": "Başarılı sipariş oranı (iş metriği)",
+      "title": "Orders / min",
+      "description": "Successful order rate (business metric)",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -275,8 +275,8 @@
     {
       "id": 5,
       "type": "stat",
-      "title": "Ciro (seçili aralık)",
-      "description": "Seçili zaman aralığındaki toplam sipariş cirosu",
+      "title": "Revenue (selected range)",
+      "description": "Total order revenue in the selected time range",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -335,8 +335,8 @@
     {
       "id": 6,
       "type": "stat",
-      "title": "Eşzamanlı istek",
-      "description": "O an işlenmekte olan istek sayısı (UpDownCounter)",
+      "title": "In-flight requests",
+      "description": "Requests being processed right now (UpDownCounter)",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -395,7 +395,7 @@
     {
       "id": 7,
       "type": "timeseries",
-      "title": "İstek oranı (route bazında)",
+      "title": "Request rate by route",
       "description": "",
       "datasource": {
         "type": "prometheus",
@@ -436,7 +436,7 @@
     {
       "id": 8,
       "type": "timeseries",
-      "title": "HTTP durum kodları",
+      "title": "HTTP status codes",
       "description": "",
       "datasource": {
         "type": "prometheus",
@@ -481,7 +481,7 @@
     {
       "id": 9,
       "type": "timeseries",
-      "title": "Gecikme yüzdelikleri (p50 / p95 / p99)",
+      "title": "Latency percentiles (p50 / p95 / p99)",
       "description": "",
       "datasource": {
         "type": "prometheus",
@@ -544,7 +544,7 @@
     {
       "id": 10,
       "type": "timeseries",
-      "title": "p95 gecikme (route bazında)",
+      "title": "p95 latency by route",
       "description": "",
       "datasource": {
         "type": "prometheus",
@@ -585,7 +585,7 @@
     {
       "id": 11,
       "type": "timeseries",
-      "title": "Siparişler / dk (ürün bazında)",
+      "title": "Orders / min by product",
       "description": "",
       "datasource": {
         "type": "prometheus",
@@ -629,7 +629,7 @@
     {
       "id": 12,
       "type": "timeseries",
-      "title": "Başarısız siparişler (neden bazında)",
+      "title": "Failed orders by reason",
       "description": "",
       "datasource": {
         "type": "prometheus",
@@ -670,7 +670,7 @@
     {
       "id": 13,
       "type": "logs",
-      "title": "Uygulama logları (Loki) — satıra tıkla → TraceID → Jaeger",
+      "title": "Application logs (Loki) — click a line → TraceID → Jaeger",
       "description": "",
       "datasource": {
         "type": "loki",
@@ -709,7 +709,7 @@
     {
       "id": 14,
       "type": "logs",
-      "title": "Sadece hatalar (ERROR)",
+      "title": "Errors only (ERROR)",
       "description": "",
       "datasource": {
         "type": "loki",
@@ -746,7 +746,7 @@
     {
       "id": 15,
       "type": "timeseries",
-      "title": "Log hacmi (seviye bazında)",
+      "title": "Log volume by level",
       "description": "",
       "datasource": {
         "type": "loki",
@@ -790,7 +790,7 @@
     {
       "id": 16,
       "type": "table",
-      "title": "Son trace'ler (Jaeger)",
+      "title": "Recent traces (Jaeger)",
       "description": "",
       "datasource": {
         "type": "jaeger",

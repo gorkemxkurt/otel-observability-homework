@@ -23,7 +23,7 @@ datasources:
           matcherRegex: trace_id
           datasourceUid: jaeger
           url: "$${__value.raw}"
-          urlDisplayLabel: "Jaeger'da trace'i aç"
+          urlDisplayLabel: "Open trace in Jaeger"
 
   - name: Jaeger
     uid: jaeger

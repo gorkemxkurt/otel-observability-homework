@@ -58,22 +58,22 @@ def main() -> None:
     p.add_argument("--base-url", default=os.getenv("BASE_URL", "http://localhost:8010"))
     p.add_argument("--workers", type=int, default=int(os.getenv("WORKERS", "4")))
     p.add_argument("--rps", type=float, default=float(os.getenv("RPS_PER_WORKER", "2")),
-                   help="worker başına ortalama istek/sn")
-    p.add_argument("--duration", type=int, default=int(os.getenv("DURATION", "0")), help="saniye, 0 = sonsuz")
+                   help="average requests/s per worker")
+    p.add_argument("--duration", type=int, default=int(os.getenv("DURATION", "0")), help="seconds, 0 = run forever")
     a = p.parse_args()
 
     stop_at = time.time() + a.duration if a.duration else float("inf")
-    print(f"Yük başlıyor -> {a.base_url} ({a.workers} worker, ~{a.workers * a.rps:.0f} istek/sn)", flush=True)
+    print(f"Starting load -> {a.base_url} ({a.workers} workers, ~{a.workers * a.rps:.0f} req/s)", flush=True)
     for _ in range(a.workers):
         threading.Thread(target=worker, args=(a.base_url, stop_at, a.rps), daemon=True).start()
     try:
         while time.time() < stop_at:
             time.sleep(10)
             with lock:
-                print("durum kodları:", dict(stats), flush=True)
+                print("status codes:", dict(stats), flush=True)
     except KeyboardInterrupt:
         pass
-    print("bitti:", dict(stats))
+    print("done:", dict(stats))
 
 
 if __name__ == "__main__":
