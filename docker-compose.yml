@@ -1,6 +1,6 @@
 name: otel-homework
 
-# Host portları .env ile değiştirilebilir (varsayılanlar 8080/3000/8000 ile çakışmasın diye seçildi).
+# Host ports can be changed with .env (defaults were chosen to avoid 8080/3000/8000).
 x-defaults: &defaults
   restart: unless-stopped
   logging:
@@ -8,7 +8,7 @@ x-defaults: &defaults
     options: { max-size: "10m", max-file: "2" }
 
 services:
-  # ---------------------------------------------------------------- Uygulama
+  # ---------------------------------------------------------------- Application
   postgres:
     <<: *defaults
     image: postgres:16-alpine
@@ -46,7 +46,7 @@ services:
       retries: 10
     mem_limit: 256m
 
-  # Trafik üreteci: `docker compose up` ile birlikte otomatik başlar
+  # Traffic generator: starts automatically with `docker compose up`
   loadgen:
     <<: *defaults
     image: python:3.12-alpine
@@ -61,7 +61,7 @@ services:
       app: { condition: service_healthy }
     mem_limit: 64m
 
-  # ---------------------------------------------------------------- Telemetri hattı
+  # ---------------------------------------------------------------- Telemetry pipeline
   otel-collector:
     <<: *defaults
     image: otel/opentelemetry-collector-contrib:0.115.1
@@ -69,7 +69,7 @@ services:
     volumes:
       - ./otel-collector/config.yaml:/etc/otelcol/config.yaml:ro
     ports:
-      - "${OTLP_GRPC_PORT:-4317}:4317"   # OTLP gRPC (dışarıdan da veri gönderilebilsin)
+      - "${OTLP_GRPC_PORT:-4317}:4317"   # OTLP gRPC (so data can also be sent from outside)
       - "${OTLP_HTTP_PORT:-4318}:4318"   # OTLP HTTP
     depends_on: [jaeger, loki]
     mem_limit: 256m
@@ -113,7 +113,7 @@ services:
     <<: *defaults
     image: grafana/grafana:11.4.0
     environment:
-      GF_AUTH_ANONYMOUS_ENABLED: "true"        # demo kolaylığı: girişsiz Admin
+      GF_AUTH_ANONYMOUS_ENABLED: "true"        # for the demo: anonymous Admin, no login
       GF_AUTH_ANONYMOUS_ORG_ROLE: Admin
       GF_AUTH_DISABLE_LOGIN_FORM: "true"
       GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/orders-api.json

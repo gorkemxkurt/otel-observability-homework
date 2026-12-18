@@ -1,5 +1,5 @@
-# OpenTelemetry Collector: uygulamadan gelen tüm telemetri tek noktadan girer,
-# sinyal türüne göre doğru backend'e yönlendirilir.
+# OpenTelemetry Collector: all telemetry from the application enters at one point
+# and is routed to the right backend by signal type.
 receivers:
   otlp:
     protocols:
@@ -16,7 +16,7 @@ processors:
   batch: {}
 
 exporters:
-  # Metrics -> Prometheus bu endpoint'i scrape eder (:8889/metrics)
+  # Metrics -> Prometheus scrapes this endpoint (:8889/metrics)
   prometheus:
     endpoint: 0.0.0.0:8889
     resource_to_telemetry_conversion:
@@ -26,7 +26,7 @@ exporters:
     endpoint: jaeger:4317
     tls:
       insecure: true
-  # Logs -> Loki (Loki 3.x yerel OTLP endpoint'i; trace_id/span_id structured metadata olur)
+  # Logs -> Loki (Loki 3.x native OTLP endpoint; trace_id/span_id become structured metadata)
   otlphttp/loki:
     endpoint: http://loki:3100/otlp
   debug:

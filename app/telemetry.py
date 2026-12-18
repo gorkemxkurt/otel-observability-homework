@@ -1,4 +1,4 @@
-"""OpenTelemetry kurulumu: traces + metrics + logs -> OTLP (gRPC) -> OpenTelemetry Collector."""
+"""OpenTelemetry setup: traces + metrics + logs -> OTLP (gRPC) -> OpenTelemetry Collector."""
 import logging
 import os
 
@@ -23,7 +23,7 @@ ENDPOINT = os.getenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://otel-collector:4317"
 
 
 class TraceContextFilter(logging.Filter):
-    """Konsol loglarına da trace_id / span_id ekler (docker logs ile görmek için)."""
+    """Adds trace_id / span_id to console logs too (so they show up in docker logs)."""
 
     def filter(self, record: logging.LogRecord) -> bool:
         ctx = trace.get_current_span().get_span_context()
@@ -33,10 +33,10 @@ class TraceContextFilter(logging.Filter):
 
 
 class DropOrphanClientSpans(Sampler):
-    """Bir HTTP isteğine bağlı olmayan (parent'sız) DB span'lerini at.
+    """Drop DB spans that do not belong to an HTTP request (spans without a parent).
 
-    /health isteği trace edilmiyor; onun SELECT 1 / connect sorguları Jaeger'ı
-    tek span'lik gürültü trace'leriyle doldurmasın diye düşürülür.
+    The /health request is not traced; its SELECT 1 / connect queries are dropped
+    so they do not fill Jaeger with noisy single-span traces.
     """
 
     def should_sample(self, parent_context, trace_id, name, kind=None, attributes=None, links=None, trace_state=None):
@@ -65,11 +65,11 @@ def setup_telemetry() -> None:
     )
     trace.set_tracer_provider(tracer_provider)
 
-    # --- Metrics (her 5 sn'de bir collector'a gönder) ---
+    # --- Metrics (sent to the collector every 5 s) ---
     reader = PeriodicExportingMetricReader(
         OTLPMetricExporter(endpoint=ENDPOINT, insecure=True), export_interval_millis=5000
     )
-    # Gecikme histogramı için web isteklerine uygun bucket sınırları (saniye)
+    # Bucket boundaries for the latency histogram that suit web requests (seconds)
     latency_view = View(
         instrument_name="app_http_request_duration",
         aggregation=ExplicitBucketHistogramAggregation(
@@ -80,7 +80,7 @@ def setup_telemetry() -> None:
         MeterProvider(resource=resource, metric_readers=[reader], views=[latency_view])
     )
 
-    # --- Logs (Python logging -> OTel LogRecord; trace_id/span_id otomatik eklenir) ---
+    # --- Logs (Python logging -> OTel LogRecord; trace_id/span_id are added automatically) ---
     logger_provider = LoggerProvider(resource=resource)
     logger_provider.add_log_record_processor(
         BatchLogRecordProcessor(OTLPLogExporter(endpoint=ENDPOINT, insecure=True))
@@ -98,5 +98,5 @@ def setup_telemetry() -> None:
     )
     root.addHandler(console)
     root.addHandler(LoggingHandler(level=logging.INFO, logger_provider=logger_provider))
-    # uvicorn access log'u kendi middleware'imiz zaten logluyor
+    # our own middleware already logs every request, so the uvicorn access log is not needed
     logging.getLogger("uvicorn.access").disabled = True

@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Orders API için basit trafik üreteci (sadece standart kütüphane).
+"""Simple traffic generator for the Orders API (standard library only).
 
-Kullanım:
-    python3 scripts/load.py                       # http://localhost:8010, 4 worker, sonsuz
+Usage:
+    python3 scripts/load.py                       # http://localhost:8010, 4 workers, runs forever
     python3 scripts/load.py --duration 120 --workers 8
-    BASE_URL=http://app:8000 python3 load.py      # compose içinden
+    BASE_URL=http://app:8000 python3 load.py      # from inside compose
 """
 import argparse
 import json
@@ -16,7 +16,7 @@ import urllib.error
 import urllib.request
 from collections import Counter
 
-# (ağırlık, method, path üreten fonksiyon, body üreten fonksiyon)
+# (weight, method, function that builds the path, function that builds the body)
 SCENARIOS = [
     (30, "GET", lambda: "/products", None),
     (35, "POST", lambda: "/orders", lambda: {"product_id": random.randint(1, 6), "quantity": random.randint(1, 3)}),
@@ -41,7 +41,7 @@ def one_request(base: str) -> None:
             code = resp.status
     except urllib.error.HTTPError as e:
         code = e.code
-    except Exception:  # noqa: BLE001 - bağlantı hataları
+    except Exception:  # noqa: BLE001 - connection errors
         code = "conn_err"
     with lock:
         stats[code] += 1

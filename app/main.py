@@ -1,4 +1,4 @@
-"""Orders API: OpenTelemetry ile enstrümante edilmiş küçük bir FastAPI + PostgreSQL servisi."""
+"""Orders API: a small FastAPI + PostgreSQL service instrumented with OpenTelemetry."""
 import logging
 import os
 import random
@@ -7,7 +7,7 @@ from decimal import Decimal
 
 from telemetry import setup_telemetry
 
-setup_telemetry()  # instrumentation'lardan önce provider'lar kurulmalı
+setup_telemetry()  # providers must be set up before the instrumentations
 
 from fastapi import FastAPI, HTTPException, Request  # noqa: E402
 from fastapi.responses import JSONResponse  # noqa: E402
@@ -22,32 +22,32 @@ log = logging.getLogger("orders-api")
 tracer = trace.get_tracer("orders-api")
 meter = metrics.get_meter("orders-api")
 
-# ---------------------------------------------------------------- Metrikler
-# Prometheus'ta: app_http_requests_total
+# ---------------------------------------------------------------- Metrics
+# In Prometheus: app_http_requests_total
 REQUESTS = meter.create_counter(
-    "app_http_requests", unit="{request}", description="HTTP istek sayısı (method, route, status)"
+    "app_http_requests", unit="{request}", description="Number of HTTP requests (method, route, status)"
 )
-# Prometheus'ta: app_http_request_duration_seconds_{bucket,sum,count}
+# In Prometheus: app_http_request_duration_seconds_{bucket,sum,count}
 LATENCY = meter.create_histogram(
     "app_http_request_duration",
     unit="s",
-    description="HTTP istek gecikmesi (bucket sınırları telemetry.py'deki View'da)",
+    description="HTTP request latency (bucket boundaries are set by the View in telemetry.py)",
 )
-# Prometheus'ta: app_http_inflight_requests
+# In Prometheus: app_http_inflight_requests
 INFLIGHT = meter.create_up_down_counter(
-    "app_http_inflight_requests", unit="{request}", description="O an işlenen istek sayısı"
+    "app_http_inflight_requests", unit="{request}", description="Number of requests being processed right now"
 )
-# İş metrikleri -> app_orders_created_total, app_order_revenue_total, app_order_failures_total
-ORDERS = meter.create_counter("app_orders_created", unit="{order}", description="Oluşturulan sipariş sayısı")
-REVENUE = meter.create_counter("app_order_revenue", description="Sipariş cirosu (TRY)")
+# Business metrics -> app_orders_created_total, app_order_revenue_total, app_order_failures_total
+ORDERS = meter.create_counter("app_orders_created", unit="{order}", description="Number of orders created")
+REVENUE = meter.create_counter("app_order_revenue", description="Order revenue (TRY)")
 ORDER_FAILURES = meter.create_counter(
-    "app_order_failures", unit="{order}", description="Başarısız sipariş denemeleri (reason)"
+    "app_order_failures", unit="{order}", description="Failed order attempts (reason)"
 )
 
-# ---------------------------------------------------------------- Veritabanı
+# ---------------------------------------------------------------- Database
 DATABASE_URL = os.getenv("DATABASE_URL", "postgresql+psycopg://app:app@postgres:5432/orders")
 engine = create_engine(DATABASE_URL, pool_size=5, max_overflow=5, pool_pre_ping=True)
-SQLAlchemyInstrumentor().instrument(engine=engine)  # her SQL sorgusu bir span olur
+SQLAlchemyInstrumentor().instrument(engine=engine)  # every SQL query becomes a span
 
 PRODUCTS = [
     ("Keyboard", Decimal("1250.00")),
@@ -88,7 +88,7 @@ def init_db(retries: int = 30) -> None:
     raise RuntimeError("Could not connect to the database")
 
 
-# ---------------------------------------------------------------- Uygulama
+# ---------------------------------------------------------------- Application
 app = FastAPI(title="Orders API", version="1.0.0")
 
 
@@ -99,7 +99,7 @@ def on_startup() -> None:
 
 @app.middleware("http")
 async def telemetry_middleware(request: Request, call_next):
-    """Her istek için RED metrikleri (Rate, Errors, Duration) + bir access log satırı."""
+    """RED metrics (Rate, Errors, Duration) and one access log line for every request."""
     start = time.perf_counter()
     INFLIGHT.add(1)
     status = 500
@@ -107,7 +107,7 @@ async def telemetry_middleware(request: Request, call_next):
         response = await call_next(request)
         status = response.status_code
         return response
-    except Exception as exc:  # beklenmeyen hata -> 500
+    except Exception as exc:  # unexpected error -> 500
         span = trace.get_current_span()
         span.record_exception(exc)
         span.set_status(Status(StatusCode.ERROR, str(exc)))
@@ -146,7 +146,7 @@ def list_products():
 
 
 def charge_payment(amount: Decimal) -> None:
-    """Sahte ödeme servisi çağrısı: ayrı bir span, rastgele gecikme ve ~%8 hata."""
+    """Fake payment service call: its own span, random delay and ~8% failures."""
     with tracer.start_as_current_span("payment.charge") as span:
         span.set_attribute("payment.amount", float(amount))
         time.sleep(random.uniform(0.02, 0.25))
@@ -223,7 +223,7 @@ def get_order(order_id: int):
 
 @app.get("/slow")
 def slow():
-    """Yavaş bir rapor sorgusu: DB tarafında pg_sleep ile gecikme -> trace'te uzun DB span'i."""
+    """A slow report query: pg_sleep delays it on the DB side -> a long DB span in the trace."""
     delay = round(random.uniform(0.3, 1.5), 2)
     with engine.connect() as conn:
         conn.execute(text("SELECT pg_sleep(:d)"), {"d": delay})
@@ -234,9 +234,9 @@ def slow():
 
 @app.get("/error")
 def error():
-    """Kasıtlı hata: 500 döner, exception span'e ve log'a düşer."""
+    """Intentional error: returns 500; the exception is recorded on the span and in the log."""
     raise ValueError("intentional demo error")
 
 
-# "http send/receive" ASGI iç span'larını gizle: trace'ler daha okunaklı olsun
+# Hide the internal ASGI "http send/receive" spans so traces are easier to read
 FastAPIInstrumentor.instrument_app(app, excluded_urls="health", exclude_spans=["receive", "send"])

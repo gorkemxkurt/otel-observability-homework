@@ -16,7 +16,7 @@ datasources:
     access: proxy
     url: http://loki:3100
     jsonData:
-      # Log -> Trace: OTLP ile gelen trace_id structured metadata alanından Jaeger'a link
+      # Log -> Trace: link to Jaeger from the trace_id structured metadata field (sent over OTLP)
       derivedFields:
         - name: TraceID
           matcherType: label
@@ -31,7 +31,7 @@ datasources:
     access: proxy
     url: http://jaeger:16686
     jsonData:
-      # Trace -> Log: span'den o trace'e ait Loki loglarına geçiş
+      # Trace -> Log: jump from a span to the Loki logs of that trace
       tracesToLogsV2:
         datasourceUid: loki
         spanStartTimeShift: "-5m"
@@ -39,5 +39,5 @@ datasources:
         filterByTraceID: false
         filterBySpanID: false
         customQuery: true
-        # trace_id Loki'de structured metadata olarak durur; tüm servislerde onunla filtrele
+        # trace_id is stored as structured metadata in Loki; filter by it across all services
         query: '{service_name=~".+"} | trace_id="$${__trace.traceId}"'
